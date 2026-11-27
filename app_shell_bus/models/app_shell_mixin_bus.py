@@ -36,10 +36,10 @@ class AppShellBusMixin(models.AbstractModel):
     def get_app_identifier(self):
         """Return the identifier of the app record, unique across models.
 
-        :return: string, eg: `shopfloor.app#3`
+        :return: string, eg: `shopfloor.app:3`
         """
         self.ensure_one()
-        return f"{self._name}#{self.id}"
+        return f"{self._name}:{self.id}"
 
     def get_app_bus_info(self):
         """Return the bus settings to add to the app info.
