@@ -5,8 +5,8 @@
 import hashlib
 import json
 
-from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo import api, fields, models
+from odoo.exceptions import AccessDenied, MissingError
 
 
 def _hash_value(value):
@@ -47,18 +47,23 @@ class AppShellSyncMixin(models.AbstractModel):
     def get_app_from_identifier(self, app_id):
         """Return the app record of an app identifier.
 
+        The identifier may come from a client: it must designate a record of
+        a model using this mixin, whatever else is asked.
+
         :param app_id: string `<model>:<id>`, eg: `shopfloor.app:3`
-        :raises UserError: if the identifier does not match an app record
+        :raises MissingError: if the identifier does not match an app record
         :return: record of the app model
         """
         model_name, _sep, res_id = (app_id or "").partition(":")
-        if model_name not in self.env or not res_id.isdigit():
-            raise UserError(_("Unknown app: %s", app_id))
-        if not hasattr(self.env[model_name], "get_app_sync_state"):
-            raise UserError(_("Model %s is not an app", model_name))
+        if (
+            model_name not in self.env
+            or not (res_id.isascii() and res_id.isdigit())
+            or not isinstance(self.env[model_name], type(self))
+        ):
+            raise MissingError(self.env._("Unknown app"))
         app = self.env[model_name].browse(int(res_id))
         if not app.exists():
-            raise UserError(_("Unknown app: %s", app_id))
+            raise MissingError(self.env._("Unknown app"))
         return app
 
     def get_app_sync_data(self):
@@ -70,29 +75,82 @@ class AppShellSyncMixin(models.AbstractModel):
         """
         return {}
 
+    def get_app_sync_version(self):
+        """Return the version of the app code served by the server.
+
+        Override it on the app model: the client reloads when it differs
+        from the one it runs. The default is no version, so no reload.
+
+        :return: string or None
+        """
+        return None
+
     def get_app_sync_state(self):
         """Return the state of the app pulled by the client.
 
-        :return: dict with the `app_id`, the `data_hashes` of each key and
-            the `data` itself
+        :return: dict with the `app_id`, the `version`, the `data_hashes` of
+            each key and the `data` itself
         """
         self.ensure_one()
         data = self.get_app_sync_data()
         return {
             "app_id": self.get_app_identifier(),
+            "version": self.get_app_sync_version(),
             "data_hashes": {key: _hash_value(value) for key, value in data.items()},
             "data": data,
         }
 
+    def is_app_client_supported(self, client_version):
+        """Tell if the server still supports a client of the given version.
+
+        Override it on the app model when a release breaks the compatibility
+        of the API: unsupported clients get a 409 and must reload.
+        The default supports every client.
+
+        :param client_version: version sent by the client, can be None
+        :return: bool
+        """
+        return True
+
+    def check_app_sync_access(self):
+        """Check that the current user can sync the app.
+
+        Called by the sync endpoint on the app of the URL. The default accepts
+        the authenticated users who can read the app: override it for another
+        authentication (eg: API key).
+
+        :raises AccessDenied: for the public user
+        :raises AccessError: if the user cannot read the app
+        """
+        self.ensure_one()
+        if self.env.user._is_public():
+            raise AccessDenied()
+        self.check_access("read")
+
+    def get_app_sync_url(self):
+        """Return the URL of the sync endpoint of the app.
+
+        The default is the route of `app_shell_sync`. Override it on the app
+        model for an app serving its own route. The client gets it with the
+        app info.
+
+        :return: string
+        """
+        self.ensure_one()
+        return f"/appshell/{self.get_app_identifier()}/sync"
+
     def get_app_sync_info(self):
         """Return the sync settings to add to the app info.
 
-        :return: dict with `force_reload_on_outdated`
+        :return: dict with `sync_url` and `force_reload_on_outdated`
         """
         self.ensure_one()
-        # Technical setting readable in debug mode only: the client needs it
-        # whoever the user is, so read it as superuser.
-        return {"force_reload_on_outdated": self.sudo().force_reload_on_outdated}
+        return {
+            "sync_url": self.get_app_sync_url(),
+            # Technical setting readable in debug mode only: the client needs
+            # it whoever the user is, so read it as superuser.
+            "force_reload_on_outdated": self.sudo().force_reload_on_outdated,
+        }
 
     def _sync_notify(self, keys):
         """Notify the apps of the given data keys changed.
