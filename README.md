@@ -24,6 +24,24 @@ Tests live in `js_tests/`, next to the modules they import from
 tested in jsdom: the test file declares it with a
 `// @vitest-environment jsdom` comment on its first line.
 
+## Architecture
+
+![Architecture of the app shell](docs/architecture.svg)
+
+A single page app built on the shell uses:
+
+- `app_shell_core`: the import map of the app's JS (`app.shell.mixin.importmap`) and
+  the event hub every client service talks through;
+- `app_shell_bus`: the public channel of the app on Odoo's bus, and the client of
+  Odoo's websocket worker;
+- `app_shell_sync`: the state pulled from a route, the version check, and the soft
+  (data) and hard (page) reloads.
+
+The app inherits the mixins it needs on its model and implements their hooks, in
+violet in the diagram, which follows a change from the server to the app. The default
+route of the sync, `/appshell/<app_id>/sync`, can be replaced by the route of the
+app, see `get_app_sync_route`.
+
 <!-- /!\ do not modify below this line -->
 
 <!-- prettier-ignore-start -->
