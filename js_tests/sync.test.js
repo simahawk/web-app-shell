@@ -45,6 +45,20 @@ describe("sync", () => {
         expect(sync.pull).toHaveBeenCalledTimes(1);
     });
 
+    it("ignores the notifications carrying the identifier of another app", async () => {
+        const sync = make_sync({app_id: "shopfloor.app#3"});
+        event_hub.emit("bus:app.sync", {app_id: "shopfloor.app#4"});
+        await vi.advanceTimersByTimeAsync(0);
+        expect(sync.pull).not.toHaveBeenCalled();
+    });
+
+    it("pulls the state for a notification carrying the identifier of the app", async () => {
+        const sync = make_sync({app_id: "shopfloor.app#3"});
+        event_hub.emit("bus:app.sync", {app_id: "shopfloor.app#3"});
+        await vi.advanceTimersByTimeAsync(0);
+        expect(sync.pull).toHaveBeenCalledTimes(1);
+    });
+
     it("pulls the state when the bus reconnects", async () => {
         const sync = make_sync();
         event_hub.emit("bus:reconnect");

@@ -39,6 +39,8 @@ export class AppSync {
      *  the user is busy (eg: in the middle of a scenario)
      * @param {String} [options.notification_type="app.sync"]: type of the bus
      *  notifications triggering a sync
+     * @param {String} [options.app_id]: identifier of the app (eg:
+     *  `shopfloor.app#3`). Notifications carrying another one are ignored.
      * @param {Object} [options.storage]: `{getItem, setItem}`, default is
      *  `window.localStorage`. Sync state lives there, whatever the app storage.
      * @param {Function} [options.random=Math.random]: jitter source
@@ -57,6 +59,7 @@ export class AppSync {
         reload,
         is_safe_to_reload,
         notification_type = "app.sync",
+        app_id,
         storage,
         random = Math.random,
         now = Date.now,
@@ -71,6 +74,7 @@ export class AppSync {
         this.reload = reload;
         this.is_safe_to_reload = is_safe_to_reload;
         this.notification_type = notification_type;
+        this.app_id = app_id;
         this.storage = storage || window.localStorage;
         this.random = random;
         this.now = now;
@@ -90,13 +94,28 @@ export class AppSync {
      */
     start() {
         const hub = this.event_hub;
-        hub.on(`bus:${this.notification_type}`, () => this.schedule_sync());
+        hub.on(`bus:${this.notification_type}`, (payload) =>
+            this._on_notification(payload)
+        );
         hub.on("bus:reconnect", () => this.schedule_sync());
         hub.on("bus:outdated", () => this.request_update());
         hub.on("app.version:changed", (version) => this.request_update(version));
         hub.on("app.version:outdated", (version) =>
             this.request_update(version, {force: true})
         );
+    }
+
+    /**
+     * Start a sync for a notification of this app, ignore the others.
+     *
+     * @param {Object} payload: payload of the notification, with its `app_id`
+     */
+    _on_notification(payload) {
+        const other_app =
+            payload?.app_id && this.app_id && payload.app_id !== this.app_id;
+        if (!other_app) {
+            this.schedule_sync();
+        }
     }
 
     /**
