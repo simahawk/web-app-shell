@@ -14,11 +14,12 @@
  * - a version change: `app.version:changed` (eg: a response header differs)
  *   or `app.version:outdated` (the server answers 409 to an outdated client).
  *
- * The pull is provided by the app: `pull()` calls the sync endpoint and
- * resolves with `{version, data_hashes, data}`. For each data key whose hash
- * changed, `app.sync:update` is emitted with `{keys, data}`: the changed keys
- * and the pulled data. The first pull only stores the baseline. A failed pull
- * is retried with backoff.
+ * The state is pulled with a POST to `sync_url`, given by the app info (the
+ * app can serve it anywhere), or by the `pull()` of the app if it has its own
+ * transport. It resolves with `{version, data_hashes, data}`. For each data
+ * key whose hash changed, `app.sync:update` is emitted with `{keys, data}`:
+ * the changed keys and the pulled data. The first pull only stores the
+ * baseline. A failed pull is retried with backoff.
  *
  * A different version reloads the page, unless the app is busy
  * (`is_safe_to_reload`): the reload then waits for `apply_pending_update()`.
@@ -33,7 +34,13 @@ export class AppSync {
     /**
      * @param {Object} options
      * @param {Object} options.event_hub: event hub used for the events
-     * @param {Function} options.pull: async () => ({version, data_hashes})
+     * @param {String} [options.sync_url]: URL of the sync endpoint, from the
+     *  app info. Required unless the app gives its own `pull`.
+     * @param {Function} [options.pull]: async () => ({version, data_hashes,
+     *  data}), instead of the POST to `sync_url`. Resolves null when the client
+     *  was told it is outdated.
+     * @param {Function} [options.get_headers]: () => Object, headers added to
+     *  the POST to `sync_url` (eg: the API key of the app)
      * @param {String} options.loaded_version: version of the code running
      * @param {Function} options.reload: reloads the page
      * @param {Function} options.is_safe_to_reload: () => Boolean, false when
@@ -58,7 +65,9 @@ export class AppSync {
      */
     constructor({
         event_hub,
+        sync_url,
         pull,
+        get_headers = () => ({}),
         loaded_version,
         reload,
         is_safe_to_reload,
@@ -73,8 +82,13 @@ export class AppSync {
         retry_max = 60000,
         reload_interval = 5 * 60 * 1000,
     }) {
+        if (!pull && !sync_url) {
+            throw new Error("AppSync needs a `sync_url` or a `pull`");
+        }
         this.event_hub = event_hub;
-        this.pull = pull;
+        this.sync_url = sync_url;
+        this.get_headers = get_headers;
+        this.pull = pull || (() => this._pull_from_url());
         this.loaded_version = loaded_version;
         this.reload = reload;
         this.is_safe_to_reload = is_safe_to_reload;
@@ -150,14 +164,47 @@ export class AppSync {
         try {
             const state = await this.pull();
             this._failures = 0;
-            this._apply_state(state);
-            return true;
+            if (state) {
+                this._apply_state(state);
+            }
+            return Boolean(state);
         } catch (error) {
             this._failures += 1;
             console.warn("Sync: pull failed", error);
             this._schedule_retry();
             return false;
         }
+    }
+
+    /**
+     * Pull the state with a POST to `sync_url`: the default pull.
+     *
+     * The call carries the version of the code run (`APP-VERSION`), so that the
+     * server tells if it still supports this client: a 409 starts the update
+     * (`app.version:outdated`) and there is no state to apply, nor retry.
+     *
+     * @returns {Promise<Object|null>} the state, null if the client is outdated
+     */
+    async _pull_from_url() {
+        const headers = {"Content-Type": "application/json", ...this.get_headers()};
+        if (this.loaded_version) {
+            headers["APP-VERSION"] = this.loaded_version;
+        }
+        const response = await window.fetch(this.sync_url, {
+            method: "POST",
+            credentials: "same-origin",
+            headers,
+            body: "{}",
+        });
+        if (response.status === 409) {
+            const body = await response.json().catch(() => ({}));
+            this.event_hub.emit("app.version:outdated", body.version);
+            return null;
+        }
+        if (!response.ok) {
+            throw new Error(`Sync failed with status ${response.status}`);
+        }
+        return response.json();
     }
 
     /**

@@ -47,7 +47,6 @@ afterEach(() => {
 });
 
 const worker = () => FakeWorker.instances[0];
-const actions = () => worker().sent.map(({action}) => action);
 
 describe("bus", () => {
     it("returns no bus when workers are not supported", () => {

@@ -28,7 +28,7 @@ const make_sync = (options = {}) =>
 
 beforeEach(() => {
     vi.useFakeTimers();
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 
 afterEach(() => {
@@ -291,5 +291,78 @@ describe("sync", () => {
         await vi.advanceTimersByTimeAsync(60000);
         expect(pull).toHaveBeenCalledTimes(1);
         online.mockRestore();
+    });
+});
+
+describe("sync url", () => {
+    let original_fetch = null;
+
+    beforeEach(() => {
+        original_fetch = window.fetch;
+    });
+
+    afterEach(() => {
+        window.fetch = original_fetch;
+    });
+
+    const response = (status, body = {}) => ({
+        status,
+        ok: status >= 200 && status < 300,
+        json: () => Promise.resolve(body),
+    });
+
+    const make_url_sync = (options = {}) =>
+        make_sync({pull: undefined, sync_url: "/appshell/my.app:3/sync", ...options});
+
+    it("posts to the sync url with the version of the code and the app headers", async () => {
+        window.fetch = vi.fn().mockResolvedValue(response(200, {data_hashes: {}}));
+        const sync = make_url_sync({get_headers: () => ({"API-KEY": "secret"})});
+        await sync.sync();
+        expect(window.fetch).toHaveBeenCalledWith("/appshell/my.app:3/sync", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+                "Content-Type": "application/json",
+                "API-KEY": "secret",
+                "APP-VERSION": "1",
+            },
+            body: "{}",
+        });
+    });
+
+    it("applies the state pulled from the sync url", async () => {
+        const listener = vi.fn();
+        event_hub.on("app.sync:update", listener);
+        window.fetch = vi
+            .fn()
+            .mockResolvedValueOnce(response(200, {data_hashes: {config: "a"}}))
+            .mockResolvedValueOnce(
+                response(200, {data_hashes: {config: "b"}, data: {config: 1}})
+            );
+        const sync = make_url_sync();
+        await sync.sync();
+        await sync.sync();
+        expect(listener).toHaveBeenCalledWith({keys: ["config"], data: {config: 1}});
+    });
+
+    it("starts the update, without retry, when the server answers 409", async () => {
+        window.fetch = vi.fn().mockResolvedValue(response(409, {version: "3"}));
+        const sync = make_url_sync({is_safe_to_reload: () => false});
+        await sync.sync();
+        expect(sync.reload).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(60000);
+        expect(window.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("retries when the server answers an error", async () => {
+        window.fetch = vi.fn().mockResolvedValue(response(500));
+        const sync = make_url_sync({retry_base: 1000});
+        await sync.sync();
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(window.fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("needs a sync url or a pull", () => {
+        expect(() => make_sync({pull: undefined})).toThrow("AppSync needs");
     });
 });
