@@ -3,3 +3,4 @@
 
 from . import test_sync_controller
 from . import test_sync_mixin
+from . import test_teardown

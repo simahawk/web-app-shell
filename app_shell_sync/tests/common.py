@@ -12,10 +12,13 @@ def load_fake_app(cls):
     """
     cls.loader = FakeModelLoader(cls.env, cls.__module__)
     cls.loader.backup_registry()
+    # Restore the registry once the class is done, whatever happens next:
+    # a fake model failing to load must not stay in the registry of the
+    # next test classes.
+    cls.addClassCleanup(cls.loader.restore_registry)
     from .models import FakeApp
 
     cls.loader.update_registry((FakeApp,))
-    cls.addClassCleanup(cls.loader.restore_registry)
     # Odoo checks that tests do not add attributes to the models: the fake
     # model is new, so its own attributes are the expected ones.
     cls.attrs_before[FakeApp._name] = {
