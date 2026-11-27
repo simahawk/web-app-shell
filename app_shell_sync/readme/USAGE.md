@@ -41,7 +41,7 @@ The route is public: the app decides who can sync with `check_app_sync_access`. 
 
 The server supports every client by default. When a release breaks the API, override `is_app_client_supported(client_version)` on the app to answer `False` to the old ones.
 
-An app can serve the sync anywhere else. Override `get_app_sync_url` on the app model: the URL goes to the client with the app info (`get_app_sync_info`). Then bind the route in your own controller, with `AppSyncEndpointMixin`, which is not a controller: it holds the logic of the endpoint and works on an environment, so it can be bound to any route or JSON dispatcher, and tested without HTTP:
+An app can serve the sync anywhere else. Override `get_app_sync_route` on the app model: the route goes to the client with the app info (`get_app_sync_info`). Then bind the route in your own controller, with `AppSyncEndpointMixin`, which is not a controller: it holds the logic of the endpoint and works on an environment, so it can be bound to any route or JSON dispatcher, and tested without HTTP:
 
     from odoo import http
     from odoo.addons.app_shell_sync.controllers.sync import AppSyncEndpointMixin
@@ -58,14 +58,14 @@ An app can serve the sync anywhere else. Override `get_app_sync_url` on the app 
 
 ## Client side
 
-Start the sync with the URL of the app info. The state is pulled with a POST to it, the headers of `get_headers` being added (eg: the API key):
+Start the sync with the sync route of the app info. The state is pulled with a POST to it, the headers of `get_headers` being added (eg: the API key):
 
     import event_hub from "/app_shell_core/static/src/services/event_hub.esm.js";
     import {start_sync} from "/app_shell_sync/static/src/services/sync.esm.js";
 
     const sync = start_sync({
         event_hub,
-        sync_url: app_info.sync_url,
+        sync_route: app_info.sync_route,
         get_headers: () => ({"API-KEY": api_key}),
         loaded_version: app_info.assets_version,
         reload: () => window.location.reload(),
@@ -76,7 +76,7 @@ Start the sync with the URL of the app info. The state is pulled with a POST to 
 
     event_hub.on("app.sync:update", ({keys, data}) => {});
 
-An app with its own transport passes a `pull` function instead of `sync_url`: it resolves with `{version, data_hashes, data}`, or `null` when the client was told it is outdated.
+An app with its own transport passes a `pull` function instead of `sync_route`: it resolves with `{version, data_hashes, data}`, or `null` when the client was told it is outdated.
 
 Events:
 

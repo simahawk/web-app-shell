@@ -14,7 +14,7 @@
  * - a version change: `app.version:changed` (eg: a response header differs)
  *   or `app.version:outdated` (the server answers 409 to an outdated client).
  *
- * The state is pulled with a POST to `sync_url`, given by the app info (the
+ * The state is pulled with a POST to `sync_route`, given by the app info (the
  * app can serve it anywhere), or by the `pull()` of the app if it has its own
  * transport. It resolves with `{version, data_hashes, data}`. For each data
  * key whose hash changed, `app.sync:update` is emitted with `{keys, data}`:
@@ -34,13 +34,13 @@ export class AppSync {
     /**
      * @param {Object} options
      * @param {Object} options.event_hub: event hub used for the events
-     * @param {String} [options.sync_url]: URL of the sync endpoint, from the
+     * @param {String} [options.sync_route]: route of the sync endpoint, from the
      *  app info. Required unless the app gives its own `pull`.
      * @param {Function} [options.pull]: async () => ({version, data_hashes,
-     *  data}), instead of the POST to `sync_url`. Resolves null when the client
+     *  data}), instead of the POST to `sync_route`. Resolves null when the client
      *  was told it is outdated.
      * @param {Function} [options.get_headers]: () => Object, headers added to
-     *  the POST to `sync_url` (eg: the API key of the app)
+     *  the POST to `sync_route` (eg: the API key of the app)
      * @param {String} options.loaded_version: version of the code running
      * @param {Function} options.reload: reloads the page
      * @param {Function} options.is_safe_to_reload: () => Boolean, false when
@@ -65,7 +65,7 @@ export class AppSync {
      */
     constructor({
         event_hub,
-        sync_url,
+        sync_route,
         pull,
         get_headers = () => ({}),
         loaded_version,
@@ -82,13 +82,13 @@ export class AppSync {
         retry_max = 60000,
         reload_interval = 5 * 60 * 1000,
     }) {
-        if (!pull && !sync_url) {
-            throw new Error("AppSync needs a `sync_url` or a `pull`");
+        if (!pull && !sync_route) {
+            throw new Error("AppSync needs a `sync_route` or a `pull`");
         }
         this.event_hub = event_hub;
-        this.sync_url = sync_url;
+        this.sync_route = sync_route;
         this.get_headers = get_headers;
-        this.pull = pull || (() => this._pull_from_url());
+        this.pull = pull || (() => this._pull_from_route());
         this.loaded_version = loaded_version;
         this.reload = reload;
         this.is_safe_to_reload = is_safe_to_reload;
@@ -177,7 +177,7 @@ export class AppSync {
     }
 
     /**
-     * Pull the state with a POST to `sync_url`: the default pull.
+     * Pull the state with a POST to `sync_route`: the default pull.
      *
      * The call carries the version of the code run (`APP-VERSION`), so that the
      * server tells if it still supports this client: a 409 starts the update
@@ -185,12 +185,12 @@ export class AppSync {
      *
      * @returns {Promise<Object|null>} the state, null if the client is outdated
      */
-    async _pull_from_url() {
+    async _pull_from_route() {
         const headers = {"Content-Type": "application/json", ...this.get_headers()};
         if (this.loaded_version) {
             headers["APP-VERSION"] = this.loaded_version;
         }
-        const response = await window.fetch(this.sync_url, {
+        const response = await window.fetch(this.sync_route, {
             method: "POST",
             credentials: "same-origin",
             headers,

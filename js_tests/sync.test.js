@@ -294,7 +294,7 @@ describe("sync", () => {
     });
 });
 
-describe("sync url", () => {
+describe("sync route", () => {
     let original_fetch = null;
 
     beforeEach(() => {
@@ -311,12 +311,12 @@ describe("sync url", () => {
         json: () => Promise.resolve(body),
     });
 
-    const make_url_sync = (options = {}) =>
-        make_sync({pull: undefined, sync_url: "/appshell/my.app:3/sync", ...options});
+    const make_route_sync = (options = {}) =>
+        make_sync({pull: undefined, sync_route: "/appshell/my.app:3/sync", ...options});
 
-    it("posts to the sync url with the version of the code and the app headers", async () => {
+    it("posts to the sync route with the version of the code and the app headers", async () => {
         window.fetch = vi.fn().mockResolvedValue(response(200, {data_hashes: {}}));
-        const sync = make_url_sync({get_headers: () => ({"API-KEY": "secret"})});
+        const sync = make_route_sync({get_headers: () => ({"API-KEY": "secret"})});
         await sync.sync();
         expect(window.fetch).toHaveBeenCalledWith("/appshell/my.app:3/sync", {
             method: "POST",
@@ -330,7 +330,7 @@ describe("sync url", () => {
         });
     });
 
-    it("applies the state pulled from the sync url", async () => {
+    it("applies the state pulled from the sync route", async () => {
         const listener = vi.fn();
         event_hub.on("app.sync:update", listener);
         window.fetch = vi
@@ -339,7 +339,7 @@ describe("sync url", () => {
             .mockResolvedValueOnce(
                 response(200, {data_hashes: {config: "b"}, data: {config: 1}})
             );
-        const sync = make_url_sync();
+        const sync = make_route_sync();
         await sync.sync();
         await sync.sync();
         expect(listener).toHaveBeenCalledWith({keys: ["config"], data: {config: 1}});
@@ -347,7 +347,7 @@ describe("sync url", () => {
 
     it("starts the update, without retry, when the server answers 409", async () => {
         window.fetch = vi.fn().mockResolvedValue(response(409, {version: "3"}));
-        const sync = make_url_sync({is_safe_to_reload: () => false});
+        const sync = make_route_sync({is_safe_to_reload: () => false});
         await sync.sync();
         expect(sync.reload).toHaveBeenCalledTimes(1);
         await vi.advanceTimersByTimeAsync(60000);
@@ -356,13 +356,13 @@ describe("sync url", () => {
 
     it("retries when the server answers an error", async () => {
         window.fetch = vi.fn().mockResolvedValue(response(500));
-        const sync = make_url_sync({retry_base: 1000});
+        const sync = make_route_sync({retry_base: 1000});
         await sync.sync();
         await vi.advanceTimersByTimeAsync(1000);
         expect(window.fetch).toHaveBeenCalledTimes(2);
     });
 
-    it("needs a sync url or a pull", () => {
+    it("needs a sync route or a pull", () => {
         expect(() => make_sync({pull: undefined})).toThrow("AppSync needs");
     });
 });

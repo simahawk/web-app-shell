@@ -115,7 +115,7 @@ class AppShellSyncMixin(models.AbstractModel):
     def check_app_sync_access(self):
         """Check that the current user can sync the app.
 
-        Called by the sync endpoint on the app of the URL. The default accepts
+        Called by the sync endpoint on the app of the route. The default accepts
         the authenticated users who can read the app: override it for another
         authentication (eg: API key).
 
@@ -127,8 +127,8 @@ class AppShellSyncMixin(models.AbstractModel):
             raise AccessDenied()
         self.check_access("read")
 
-    def get_app_sync_url(self):
-        """Return the URL of the sync endpoint of the app.
+    def get_app_sync_route(self):
+        """Return the route of the sync endpoint of the app.
 
         The default is the route of `app_shell_sync`. Override it on the app
         model for an app serving its own route. The client gets it with the
@@ -142,11 +142,11 @@ class AppShellSyncMixin(models.AbstractModel):
     def get_app_sync_info(self):
         """Return the sync settings to add to the app info.
 
-        :return: dict with `sync_url` and `force_reload_on_outdated`
+        :return: dict with `sync_route` and `force_reload_on_outdated`
         """
         self.ensure_one()
         return {
-            "sync_url": self.get_app_sync_url(),
+            "sync_route": self.get_app_sync_route(),
             # Technical setting readable in debug mode only: the client needs
             # it whoever the user is, so read it as superuser.
             "force_reload_on_outdated": self.sudo().force_reload_on_outdated,

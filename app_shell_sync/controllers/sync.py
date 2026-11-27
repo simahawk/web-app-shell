@@ -21,11 +21,11 @@ class AppSyncEndpointMixin:
     without HTTP, and bound to a route by any controller (or JSON dispatcher):
     errors are plain exceptions, and the result is a plain dict.
     An app serving its own route inherits it in its controller, overrides
-    `_sync_get_app` to find its record, and sets the URL in `get_app_sync_url`.
+    `_sync_get_app` to find its record, and sets the route in `get_app_sync_route`.
     """
 
     def _sync_get_app(self, env, app_id):
-        """Return the app record designated by the URL.
+        """Return the app record designated by the route.
 
         Override it if the route does not carry the identifier of the app.
 

@@ -66,21 +66,21 @@ class TestSyncMixin(TransactionCase):
         self.assertNotEqual(self.app.get_app_sync_state()["data_hashes"], before)
 
     def test_sync_info(self):
-        """The app info gets the sync URL and the forced reload flag."""
+        """The app info gets the sync route and the forced reload flag."""
         self.assertEqual(
             self.app.get_app_sync_info(),
             {
-                "sync_url": f"/appshell/{APP_MODEL}:{self.app.id}/sync",
+                "sync_route": f"/appshell/{APP_MODEL}:{self.app.id}/sync",
                 "force_reload_on_outdated": True,
             },
         )
 
-    def test_sync_info_custom_url(self):
-        """An app serving its own route gives its own URL."""
+    def test_sync_info_custom_route(self):
+        """An app serving its own route gives its own route."""
         with mock.patch.object(
-            type(self.app), "get_app_sync_url", lambda self: "/my/app/sync"
+            type(self.app), "get_app_sync_route", lambda self: "/my/app/sync"
         ):
-            self.assertEqual(self.app.get_app_sync_info()["sync_url"], "/my/app/sync")
+            self.assertEqual(self.app.get_app_sync_info()["sync_route"], "/my/app/sync")
 
     def test_sync_info_for_user_outside_debug(self):
         """The flag is debug only, yet the app info gives it to any user."""
