@@ -46,15 +46,15 @@ describe("sync", () => {
     });
 
     it("ignores the notifications carrying the identifier of another app", async () => {
-        const sync = make_sync({app_id: "shopfloor.app#3"});
-        event_hub.emit("bus:app.sync", {app_id: "shopfloor.app#4"});
+        const sync = make_sync({app_id: "shopfloor.app:3"});
+        event_hub.emit("bus:app.sync", {app_id: "shopfloor.app:4"});
         await vi.advanceTimersByTimeAsync(0);
         expect(sync.pull).not.toHaveBeenCalled();
     });
 
     it("pulls the state for a notification carrying the identifier of the app", async () => {
-        const sync = make_sync({app_id: "shopfloor.app#3"});
-        event_hub.emit("bus:app.sync", {app_id: "shopfloor.app#3"});
+        const sync = make_sync({app_id: "shopfloor.app:3"});
+        event_hub.emit("bus:app.sync", {app_id: "shopfloor.app:3"});
         await vi.advanceTimersByTimeAsync(0);
         expect(sync.pull).toHaveBeenCalledTimes(1);
     });
@@ -115,7 +115,9 @@ describe("sync", () => {
         const sync = make_sync({pull});
         await sync.sync();
         await sync.sync();
-        expect(listener).toHaveBeenCalledWith(["config"]);
+        expect(listener).toHaveBeenCalledWith(
+            expect.objectContaining({keys: ["config"]})
+        );
         expect(listener).toHaveBeenCalledTimes(1);
     });
 
@@ -132,7 +134,9 @@ describe("sync", () => {
         const sync = make_sync({pull});
         await sync.sync();
         await sync.sync();
-        expect(listener).toHaveBeenCalledWith(["menu"]);
+        expect(listener).toHaveBeenCalledWith(
+            expect.objectContaining({keys: ["menu"]})
+        );
     });
 
     it("reloads the page when the server runs another version", async () => {
@@ -170,6 +174,36 @@ describe("sync", () => {
         const sync = make_sync();
         event_hub.emit("bus:outdated");
         expect(sync.reload).toHaveBeenCalledTimes(1);
+    });
+
+    it("waits for the app to be idle on an outdated client when forced reload is off", () => {
+        const sync = make_sync({
+            is_safe_to_reload: () => false,
+            force_reload_on_outdated: false,
+        });
+        event_hub.emit("app.version:outdated", "2");
+        expect(sync.reload).not.toHaveBeenCalled();
+        expect(sync.pending_update).toEqual({version: "2"});
+    });
+
+    it("gives the pulled data with the changed keys to the update event", async () => {
+        const listener = vi.fn();
+        event_hub.on("app.sync:update", listener);
+        const pull = vi
+            .fn()
+            .mockResolvedValueOnce({version: "1", data_hashes: {config: "a"}, data: {}})
+            .mockResolvedValueOnce({
+                version: "1",
+                data_hashes: {config: "b"},
+                data: {config: {lang: "fr"}},
+            });
+        const sync = make_sync({pull});
+        await sync.sync();
+        await sync.sync();
+        expect(listener).toHaveBeenCalledWith({
+            keys: ["config"],
+            data: {config: {lang: "fr"}},
+        });
     });
 
     it("reloads on an outdated client even when the app is busy", () => {

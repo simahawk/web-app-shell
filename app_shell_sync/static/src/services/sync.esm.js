@@ -15,9 +15,10 @@
  *   or `app.version:outdated` (the server answers 409 to an outdated client).
  *
  * The pull is provided by the app: `pull()` calls the sync endpoint and
- * resolves with `{version, data_hashes}`. For each data key whose hash changed,
- * `app.sync:update` is emitted with the list of the changed keys. The first
- * pull only stores the baseline. A failed pull is retried with backoff.
+ * resolves with `{version, data_hashes, data}`. For each data key whose hash
+ * changed, `app.sync:update` is emitted with `{keys, data}`: the changed keys
+ * and the pulled data. The first pull only stores the baseline. A failed pull
+ * is retried with backoff.
  *
  * A different version reloads the page, unless the app is busy
  * (`is_safe_to_reload`): the reload then waits for `apply_pending_update()`.
@@ -40,7 +41,10 @@ export class AppSync {
      * @param {String} [options.notification_type="app.sync"]: type of the bus
      *  notifications triggering a sync
      * @param {String} [options.app_id]: identifier of the app (eg:
-     *  `shopfloor.app#3`). Notifications carrying another one are ignored.
+     *  `shopfloor.app:3`). Notifications carrying another one are ignored.
+     * @param {Boolean} [options.force_reload_on_outdated=true]: when the server
+     *  answers 409, reload even if the app is busy. Set to false to wait for
+     *  the app to be idle, as for any other update.
      * @param {Object} [options.storage]: `{getItem, setItem}`, default is
      *  `window.localStorage`. Sync state lives there, whatever the app storage.
      * @param {Function} [options.random=Math.random]: jitter source
@@ -60,6 +64,7 @@ export class AppSync {
         is_safe_to_reload,
         notification_type = "app.sync",
         app_id,
+        force_reload_on_outdated = true,
         storage,
         random = Math.random,
         now = Date.now,
@@ -75,6 +80,7 @@ export class AppSync {
         this.is_safe_to_reload = is_safe_to_reload;
         this.notification_type = notification_type;
         this.app_id = app_id;
+        this.force_reload_on_outdated = force_reload_on_outdated;
         this.storage = storage || window.localStorage;
         this.random = random;
         this.now = now;
@@ -101,7 +107,7 @@ export class AppSync {
         hub.on("bus:outdated", () => this.request_update());
         hub.on("app.version:changed", (version) => this.request_update(version));
         hub.on("app.version:outdated", (version) =>
-            this.request_update(version, {force: true})
+            this.request_update(version, {force: this.force_reload_on_outdated})
         );
     }
 
@@ -188,7 +194,7 @@ export class AppSync {
         }
     }
 
-    _apply_state({version, data_hashes = {}}) {
+    _apply_state({version, data_hashes = {}, data = {}}) {
         if (version && this.loaded_version && version !== this.loaded_version) {
             this.request_update(version);
         }
@@ -197,7 +203,7 @@ export class AppSync {
             const keys = new Set([...Object.keys(stored), ...Object.keys(data_hashes)]);
             const changed = [...keys].filter((key) => stored[key] !== data_hashes[key]);
             if (changed.length) {
-                this.event_hub.emit("app.sync:update", changed);
+                this.event_hub.emit("app.sync:update", {keys: changed, data});
             }
         }
         this._store(DATA_HASHES_KEY, data_hashes);
