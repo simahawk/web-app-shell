@@ -35,9 +35,12 @@ class AppShellSyncMixin(models.AbstractModel):
     force_reload_on_outdated = fields.Boolean(
         string="Force reload on outdated",
         default=True,
-        help="When a client is outdated (the server answers 409), reload the "
-        "page even if the app is busy. Unset it to wait for a safe moment: "
-        "the outdated client then keeps working until the app is idle.",
+        groups="base.group_no_one",
+        help="Technical setting, visible in debug mode only.\n"
+        "When a client is outdated (the server answers 409), reload the page "
+        "even if the app is busy, so that no stale client keeps running. "
+        "Unset it only for an app that must never be interrupted: the "
+        "outdated client then waits for the app to be idle.",
     )
 
     @api.model
@@ -87,7 +90,9 @@ class AppShellSyncMixin(models.AbstractModel):
         :return: dict with `force_reload_on_outdated`
         """
         self.ensure_one()
-        return {"force_reload_on_outdated": self.force_reload_on_outdated}
+        # Technical setting readable in debug mode only: the client needs it
+        # whoever the user is, so read it as superuser.
+        return {"force_reload_on_outdated": self.sudo().force_reload_on_outdated}
 
     def _sync_notify(self, keys):
         """Notify the apps of the given data keys changed.

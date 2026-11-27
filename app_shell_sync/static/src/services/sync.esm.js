@@ -170,11 +170,21 @@ export class AppSync {
      */
     request_update(version, {force = false} = {}) {
         if (!force && !this.is_safe_to_reload()) {
-            this.pending_update = {version};
+            this.pending_update = {version, force: false};
             this.event_hub.emit("app.update:pending", version);
             return;
         }
-        if (this._reloaded_recently(version)) {
+        const remaining = this._reload_guard_remaining(version);
+        if (remaining > 0) {
+            // Reloaded for this version a moment ago: the page may have been
+            // served by an old server during a deploy. Do not loop, but do not
+            // stay outdated either: retry once the guard has expired.
+            this.pending_update = {version, force};
+            clearTimeout(this._guard_timer);
+            this._guard_timer = setTimeout(
+                () => this.apply_pending_update(),
+                remaining
+            );
             return;
         }
         this.pending_update = null;
@@ -190,7 +200,8 @@ export class AppSync {
      */
     apply_pending_update() {
         if (this.pending_update) {
-            this.request_update(this.pending_update.version);
+            const {version, force} = this.pending_update;
+            this.request_update(version, {force});
         }
     }
 
@@ -221,13 +232,13 @@ export class AppSync {
         this._retry_timer = setTimeout(() => this.sync(), delay);
     }
 
-    _reloaded_recently(version) {
+    _reload_guard_remaining(version) {
+        // Time (ms) left before a new reload for this version is allowed
         const last = this._load(LAST_RELOAD_KEY);
-        return Boolean(
-            last &&
-            last.version === String(version) &&
-            this.now() - last.at < this.reload_interval
-        );
+        if (!last || last.version !== String(version)) {
+            return 0;
+        }
+        return Math.max(0, this.reload_interval - (this.now() - last.at));
     }
 
     _load(key) {

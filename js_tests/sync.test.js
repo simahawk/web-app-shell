@@ -155,7 +155,7 @@ describe("sync", () => {
         });
         await sync.sync();
         expect(sync.reload).not.toHaveBeenCalled();
-        expect(sync.pending_update).toEqual({version: "2"});
+        expect(sync.pending_update).toEqual({version: "2", force: false});
         safe = true;
         sync.apply_pending_update();
         expect(sync.reload).toHaveBeenCalledTimes(1);
@@ -183,7 +183,7 @@ describe("sync", () => {
         });
         event_hub.emit("app.version:outdated", "2");
         expect(sync.reload).not.toHaveBeenCalled();
-        expect(sync.pending_update).toEqual({version: "2"});
+        expect(sync.pending_update).toEqual({version: "2", force: false});
     });
 
     it("gives the pulled data with the changed keys to the update event", async () => {
@@ -228,6 +228,34 @@ describe("sync", () => {
         expect(sync.reload).toHaveBeenCalledTimes(1);
         now = 1000;
         sync.request_update("2");
+        expect(sync.reload).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps an update blocked by the reload guard pending, then retries it", async () => {
+        let now = 0;
+        const sync = make_sync({now: () => now, reload_interval: 1000});
+        sync.request_update("2");
+        sync.request_update("2");
+        expect(sync.reload).toHaveBeenCalledTimes(1);
+        expect(sync.pending_update).toEqual({version: "2", force: false});
+        now = 1000;
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(sync.reload).toHaveBeenCalledTimes(2);
+        expect(sync.pending_update).toBeNull();
+    });
+
+    it("keeps the forced reload when the guard blocks it and the app is busy", async () => {
+        let now = 0;
+        const sync = make_sync({
+            now: () => now,
+            reload_interval: 1000,
+            is_safe_to_reload: () => false,
+        });
+        sync.request_update("2", {force: true});
+        sync.request_update("2", {force: true});
+        expect(sync.reload).toHaveBeenCalledTimes(1);
+        now = 1000;
+        await vi.advanceTimersByTimeAsync(1000);
         expect(sync.reload).toHaveBeenCalledTimes(2);
     });
 
